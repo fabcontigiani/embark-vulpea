@@ -184,24 +184,55 @@ target, making the note ID available to all actions."
         (vulpea-utils-with-note-sync
             note (apply #'vulpea-tags-remove id tags-to-remove))))))
 
-;;;; Keymap
 
-(defvar embark-vulpea-note-map
-  (let ((map (make-sparse-keymap))
-        (tag-operations-map (make-sparse-keymap)))
-    (set-keymap-parent map embark-general-map)
-    (define-key map (kbd "RET") #'embark-vulpea-visit)
-    (define-key map (kbd "o")   #'embark-vulpea-visit-other-window)
-    (define-key map (kbd "i")   #'embark-vulpea-insert-link)
-    (define-key map (kbd "b")   #'embark-vulpea-find-backlinks)
-    (define-key map (kbd "w")   #'embark-vulpea-copy-id)
-    (define-key map (kbd "W")   #'embark-vulpea-copy-link)
-    (define-key map (kbd "D")   #'embark-vulpea-delete)
-    (define-key map (kbd "t") tag-operations-map)
-    (define-key tag-operations-map (kbd "a") #'embark-vulpea-add-tags)
-    (define-key tag-operations-map (kbd "r") #'embark-vulpea-remove-tags)
-    map)
-  "Keymap for Embark actions on vulpea notes.")
+(defun embark-vulpea-move-notes (node-ids)
+  "Ask user for a directory and move notes with NODE-IDS to that directory.
+
+The chooses one of the directories returned by
+`vulpea--note-directories', and then `vulpea-move-file' is called for
+each note ID in NODE-IDS passing the chosen directory as the destination."
+  (let* ((dirs (vulpea--note-directories))
+         (dest-dir (completing-read "Move notes to directory: " dirs nil t)))
+    (dolist (id node-ids)
+      (if-let* ((note (vulpea-db-get-by-id id))
+                (note-title (vulpea-note-title note))
+                (note-level (vulpea-note-level note))
+                (old-path
+                 (when note
+                   (vulpea-note-path note))))
+          (cond
+           ((> note-level 0)
+            (message "Note '%s' is a heading-level note and cannot be moved"
+                     note-title))
+           ((string-equal
+             (file-truename (file-name-directory old-path))
+             (file-truename dest-dir))
+            (message "Note '%s' is already in directory '%s'"
+                     note-title
+                     dest-dir))
+           (t
+            (vulpea-move-file id dest-dir)))
+        (warn "Note with ID '%s' does not exist" id)))))
+
+
+;;;; Keymap
+(defvar-keymap embark-vulpea--tag-operations-map
+  :doc "Add/remove tags for vulpea notes."
+  "a" #'embark-vulpea-add-tags
+  "r" #'embark-vulpea-remove-tags)
+
+(defvar-keymap embark-vulpea-note-map
+  :doc "Keymap for Embark actions on vulpea notes."
+  :parent embark-general-map
+  "RET" #'embark-vulpea-visit
+  "o" #'embark-vulpea-visit-other-window
+  "i" #'embark-vulpea-insert-link
+  "b" #'embark-vulpea-find-backlinks
+  "w" #'embark-vulpea-copy-id
+  "W" #'embark-vulpea-copy-link
+  "D" #'embark-vulpea-delete
+  "t" embark-vulpea--tag-operations-map
+  "m" #'embark-vulpea-move-notes)
 
 ;;;; Export
 
@@ -251,6 +282,7 @@ properties."
 ;; to embark-multitarget-actions, since they operate on multiple note IDs.
 (add-to-list 'embark-multitarget-actions 'embark-vulpea-add-tags)
 (add-to-list 'embark-multitarget-actions 'embark-vulpea-remove-tags)
+(add-to-list 'embark-multitarget-actions 'embark-vulpea-move-notes)
 
 ;; Register transformer to convert candidate string → note ID
 (setf (alist-get 'vulpea-note embark-transformer-alist)
